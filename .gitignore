@@ -181,3 +181,7 @@ cython_debug/
 .cursorindexingignore
 
 .venv/
+
+# Local habit data and SQLite temporary files
+/data/*.db
+/data/*.db-*
