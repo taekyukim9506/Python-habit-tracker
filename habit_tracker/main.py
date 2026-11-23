@@ -1,6 +1,7 @@
 """Provide the terminal interface for the habit tracker."""
 
 import sqlite3
+import argparse
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -9,6 +10,10 @@ from habit_tracker import analytics
 from habit_tracker.habit import Habit
 from habit_tracker.service import HabitService
 from habit_tracker.storage import HabitRepository
+from habit_tracker.demo_data import (
+    DEMO_REFERENCE_TIME,
+    create_demo_database,
+)
 
 
 MENU = """
@@ -35,10 +40,12 @@ def run_cli(
     input_fn: Callable[[str], str] = input,
     output_fn: Callable[[str], None] = print,
     now_fn: Callable[[], datetime] = datetime.now,
+    read_only: bool = False,
 ) -> None:
     """Run the menu until the user exits.
 
     Input, output, and the analytics clock can be supplied by tests.
+    Read-only sessions allow inspection but block changes to data.
     The caller remains responsible for closing the repository.
     """
 
@@ -307,6 +314,13 @@ def run_cli(
                 output_fn("Invalid menu option. Please choose 0–11.")
                 continue
 
+            if read_only and choice in {"1", "4", "6", "7"}:
+                output_fn(
+                    "Demo mode is read-only. Start without --demo "
+                    "to manage your own habits."
+                )
+                continue
+
             try:
                 action()
             except (ValueError, LookupError) as error:
@@ -321,23 +335,60 @@ def run_cli(
 
 
 def main() -> None:
-    """Open the local database, run the menu, and release the connection."""
+    """Launch either the personal tracker or the fixed-date demonstration."""
+    parser = argparse.ArgumentParser(
+        description="Track daily and weekly habits."
+    )
+    parser.add_argument(
+        "--demo",
+        action="store_true",
+        help="Open the read-only demonstration with a fixed analytics date.",
+    )
+    arguments = parser.parse_args()
+
     project_root = Path(__file__).resolve().parent.parent
     data_directory = project_root / "data"
+    database_name = "demo.db" if arguments.demo else "habits.db"
+    database_path = data_directory / database_name
 
     try:
         data_directory.mkdir(parents=True, exist_ok=True)
-        repository = HabitRepository(data_directory / "habits.db")
+
+        if arguments.demo:
+            try:
+                create_demo_database(database_path)
+            except FileExistsError:
+                # Reuse the existing demo without inserting the records again.
+                pass
+
+        repository = HabitRepository(database_path)
+
     except (OSError, sqlite3.Error) as error:
         print(f"Could not open the habit database: {error}")
         return
 
     try:
-        run_cli(HabitService(repository))
-    finally:
-        # Release the file even if the application exits unexpectedly.
-        repository.close()
+        service = HabitService(repository)
 
+        if arguments.demo:
+            print("\nDEMONSTRATION — READ-ONLY")
+            print("Completion data: 1–28 January 2024")
+            print(
+                f"Analytics reference time: "
+                f"{DEMO_REFERENCE_TIME:%Y-%m-%d %H:%M}"
+            )
+            print("Options 1, 4, 6, and 7 are unavailable in this mode.")
+
+            run_cli(
+                service,
+                now_fn=lambda: DEMO_REFERENCE_TIME,
+                read_only=True,
+            )
+        else:
+            run_cli(service)
+
+    finally:
+        repository.close()
 
 if __name__ == "__main__":
     main()
