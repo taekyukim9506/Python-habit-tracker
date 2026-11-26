@@ -157,6 +157,9 @@ class TestApplicationLaunch(unittest.TestCase):
     def test_existing_demo_can_be_opened_again(self) -> None:
         """An existing demo file does not prevent the menu from launching."""
         repository = Mock(spec=HabitRepository)
+        data_directory = self.root / "data"
+        data_directory.mkdir()
+        create_demo_database(data_directory / "demo.db")
 
         with (
             patch("sys.argv", ["habit-tracker", "--demo"]),

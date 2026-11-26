@@ -7,6 +7,9 @@ from dataclasses import dataclass
 
 from habit_tracker.habit import Habit
 
+
+MAX_SQLITE_ID = 2**63 - 1
+
 @dataclass(frozen=True)
 class Completion:
     """Represent one saved check-off with its database identifiers."""
@@ -73,6 +76,9 @@ class HabitRepository:
         """Reject invalid IDs before sending a query to the database."""
         if isinstance(habit_id, bool) or not isinstance(habit_id, int):
             raise TypeError("Habit ID must be an integer.")
+
+        if habit_id > MAX_SQLITE_ID:
+            raise ValueError("Habit ID exceeds the supported database range.")
 
         if habit_id <= 0:
             raise ValueError("Habit ID must be greater than zero.")
@@ -252,6 +258,9 @@ class HabitRepository:
             completion_id, int
         ):
             raise TypeError("Completion ID must be an integer.")
+
+        if completion_id > MAX_SQLITE_ID:
+            raise ValueError("Completion ID exceeds the supported database range.")
 
         if completion_id <= 0:
             raise ValueError("Completion ID must be greater than zero.")

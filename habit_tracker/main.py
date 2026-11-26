@@ -13,6 +13,7 @@ from habit_tracker.storage import HabitRepository
 from habit_tracker.demo_data import (
     DEMO_REFERENCE_TIME,
     create_demo_database,
+    validate_demo_database,
 )
 
 
@@ -86,9 +87,10 @@ def run_cli(
                 f"\n  {habit.description}"
             )
 
-    def period_unit(habit: Habit) -> str:
+    def period_unit(habit: Habit, count: int) -> str:
         """Return the unit used to display a habit's streak counts."""
-        return "days" if habit.periodicity == "daily" else "weeks"
+        unit = "day" if habit.periodicity == "daily" else "week"
+        return unit if count == 1 else unit + "s"
 
     def load_analytics_data():
         """Collect habits and their histories for a combined analysis."""
@@ -207,15 +209,14 @@ def run_cli(
         habit = service.get_habit(habit_id)
         records = service.get_history(habit_id)
         as_of = now_fn()
-        unit = period_unit(habit)
 
         current = analytics.current_streak(habit, records, as_of)
         longest = analytics.longest_streak(habit, records, as_of)
         summary = analytics.attention_summary(habit, records, as_of)
 
         output_fn(f"Statistics: {habit.name}")
-        output_fn(f"Current streak: {current} {unit}")
-        output_fn(f"Longest streak: {longest} {unit}")
+        output_fn(f"Current streak: {current} {period_unit(habit, current)}")
+        output_fn(f"Longest streak: {longest} {period_unit(habit, longest)}")
         output_fn("Previous four completed calendar weeks:")
 
         if summary.completion_rate is None:
@@ -245,7 +246,7 @@ def run_cli(
         for habit, length in winners:
             output_fn(
                 f"[{habit.habit_id}] {habit.name}: "
-                f"{length} {period_unit(habit)}"
+                f"{length} {period_unit(habit, length)}"
             )
 
     def show_due_habits() -> None:
@@ -359,11 +360,11 @@ def main() -> None:
                 create_demo_database(database_path)
             except FileExistsError:
                 # Reuse the existing demo without inserting the records again.
-                pass
+                validate_demo_database(database_path)
 
         repository = HabitRepository(database_path)
 
-    except (OSError, sqlite3.Error) as error:
+    except (OSError, sqlite3.Error, ValueError) as error:
         print(f"Could not open the habit database: {error}")
         return
 
