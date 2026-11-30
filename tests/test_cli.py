@@ -147,7 +147,7 @@ class TestHabitCLI(unittest.TestCase):
 
         output = self.run_session("4", "abc", "0")
 
-        self.assertIn("ID must be a positive integer", output)
+        self.assertIn("Number must be a positive integer", output)
         self.assertEqual(self.service.get_history(habit.habit_id), [])
 
     def test_missing_habit_does_not_stop_menu(self) -> None:

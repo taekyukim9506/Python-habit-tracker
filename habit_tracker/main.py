@@ -50,17 +50,30 @@ def run_cli(
     The caller remains responsible for closing the repository.
     """
 
-    def read_id(prompt: str) -> int:
-        """Convert terminal input into a positive database identifier."""
+    def read_number(prompt: str) -> int:
+        """Read a positive display number rather than a database ID."""
         try:
-            identifier = int(input_fn(prompt).strip())
+            number = int(input_fn(prompt).strip())
         except ValueError:
-            raise ValueError("ID must be a positive integer.") from None
+            raise ValueError("Number must be a positive integer.") from None
+        if number <= 0:
+            raise ValueError("Number must be a positive integer.")
+        return number
 
-        if identifier <= 0:
-            raise ValueError("ID must be a positive integer.")
+    def habit_numbers() -> dict[int, int]:
+        """Use the full habit list so filtered views keep the same numbers."""
+        return {
+            habit.habit_id: number
+            for number, habit in enumerate(service.list_habits(), start=1)
+        }
 
-        return identifier
+    def select_habit() -> tuple[int, Habit]:
+        """Translate the chosen display number into its saved habit."""
+        habits = service.list_habits()
+        number = read_number("Habit number: ")
+        if number > len(habits):
+            raise LookupError(f"Habit number {number} was not found.")
+        return number, habits[number - 1]
 
     def confirm(prompt: str) -> bool:
         """Accept explicit yes or no, with Enter cancelling the action."""
@@ -81,9 +94,10 @@ def run_cli(
             output_fn("No habits found.")
             return
 
+        numbers = habit_numbers()
         for habit in habits:
             output_fn(
-                f"[{habit.habit_id}] {habit.name} ({habit.periodicity})"
+                f"[Habit {numbers[habit.habit_id]}] {habit.name} ({habit.periodicity})"
                 f"\n  {habit.description}"
             )
 
@@ -109,7 +123,8 @@ def run_cli(
         periodicity = input_fn("Periodicity (daily/weekly): ")
 
         habit = service.create_habit(name, description, periodicity)
-        output_fn(f"Habit created: [{habit.habit_id}] {habit.name}")
+        number = habit_numbers()[habit.habit_id]
+        output_fn(f"Habit created: [Habit {number}] {habit.name}")
 
     def filter_habits() -> None:
         """Display habits matching the requested schedule."""
@@ -120,101 +135,84 @@ def run_cli(
         show_habits(habits)
 
     def complete_habit() -> None:
-        """Record a check-off using the actual current local time."""
-        habit_id = read_id("Habit ID: ")
-        completion = service.complete_habit(habit_id)
-
+        """Record a check-off and display its position in this habit's history."""
+        number, habit = select_habit()
+        completion = service.complete_habit(habit.habit_id)
+        history = service.get_history(habit.habit_id)
+        completion_number = next(
+            index for index, record in enumerate(history, start=1)
+            if record.completion_id == completion.completion_id
+        )
         output_fn(
-            f"Completion recorded: [{completion.completion_id}] "
+            f"Completion recorded: [{number}-{completion_number}], "
             f"{completion.completed_at:%Y-%m-%d %H:%M:%S}"
         )
 
     def show_history() -> None:
-        """Display the selected habit's check-offs chronologically."""
-        habit_id = read_id("Habit ID: ")
-        habit = service.get_habit(habit_id)
-        history = service.get_history(habit_id)
-
-        output_fn(f"Completion history: {habit.name}")
-
+        """Number check-offs chronologically within the selected habit."""
+        number, habit = select_habit()
+        history = service.get_history(habit.habit_id)
+        output_fn(f"Completion history: [Habit {number}] {habit.name}")
         if not history:
             output_fn("No completions recorded.")
             return
-
-        for completion in history:
+        for index, completion in enumerate(history, start=1):
             output_fn(
-                f"[{completion.completion_id}] "
+                f"[{number}-{index}] "
                 f"{completion.completed_at:%Y-%m-%d %H:%M:%S}"
             )
 
     def undo_completion() -> None:
-        """Confirm the exact check-off before removing it."""
-        habit_id = read_id("Habit ID: ")
-        habit = service.get_habit(habit_id)
-        history = service.get_history(habit_id)
-
+        """Translate a displayed completion number before deleting its record."""
+        number, habit = select_habit()
+        history = service.get_history(habit.habit_id)
         if not history:
             output_fn("No completions recorded.")
             return
-
-        for completion in history:
+        output_fn(f"Completion history: [Habit {number}] {habit.name}")
+        for index, completion in enumerate(history, start=1):
             output_fn(
-                f"[{completion.completion_id}] "
+                f"[{number}-{index}] "
                 f"{completion.completed_at:%Y-%m-%d %H:%M:%S}"
             )
-
-        completion_id = read_id("Completion ID: ")
-        selected = next(
-            (
-                completion
-                for completion in history
-                if completion.completion_id == completion_id
-            ),
-            None,
-        )
-
-        if selected is None:
+        completion_number = read_number("Completion number (second number): ")
+        if completion_number > len(history):
             raise LookupError(
-                f"Completion {completion_id} was not found "
-                f"for habit {habit_id}."
+                f"Completion number {completion_number} was not found "
+                f"for habit number {number}."
             )
-
+        selected = history[completion_number - 1]
         confirmed = confirm(
-            f"Remove check-off from {selected.completed_at:%Y-%m-%d %H:%M:%S}"
-            f" for '{habit.name}'? [y/N]: "
+            f"Remove [{number}-{completion_number}] from "
+            f"{selected.completed_at:%Y-%m-%d %H:%M:%S} "
+            f"for '{habit.name}'? [y/N]: "
         )
         removed = service.undo_completion(
-            habit_id, completion_id, confirmed=confirmed
+            habit.habit_id, selected.completion_id, confirmed=confirmed
         )
-
         output_fn("Completion removed." if removed else "Cancelled.")
 
     def delete_habit() -> None:
-        """Explain the deletion and ask for confirmation."""
-        habit_id = read_id("Habit ID: ")
-        habit = service.get_habit(habit_id)
-
+        """Confirm the displayed habit, then delete it by its internal ID."""
+        number, habit = select_habit()
         confirmed = confirm(
-            f"Delete '{habit.name}' and all its completions? [y/N]: "
+            f"Delete [Habit {number}] '{habit.name}' and all its completions? "
+            "[y/N]: "
         )
-        deleted = service.delete_habit(
-            habit_id, confirmed=confirmed
-        )
-
+        deleted = service.delete_habit(habit.habit_id, confirmed=confirmed)
         output_fn("Habit deleted." if deleted else "Cancelled.")
 
     def show_statistics() -> None:
         """Display streaks and the four-week completion summary."""
-        habit_id = read_id("Habit ID: ")
-        habit = service.get_habit(habit_id)
-        records = service.get_history(habit_id)
+        number, habit = select_habit()
+        records = service.get_history(habit.habit_id)
         as_of = now_fn()
 
         current = analytics.current_streak(habit, records, as_of)
         longest = analytics.longest_streak(habit, records, as_of)
         summary = analytics.attention_summary(habit, records, as_of)
 
-        output_fn(f"Statistics: {habit.name}")
+        output_fn(f"Statistics: [Habit {number}] {habit.name}")
         output_fn(f"Current streak: {current} {period_unit(habit, current)}")
         output_fn(f"Longest streak: {longest} {period_unit(habit, longest)}")
         output_fn("Previous four completed calendar weeks:")
@@ -243,9 +241,10 @@ def run_cli(
 
         output_fn("Longest streaks by number of completed periods:")
 
+        numbers = habit_numbers()
         for habit, length in winners:
             output_fn(
-                f"[{habit.habit_id}] {habit.name}: "
+                f"[Habit {numbers[habit.habit_id]}] {habit.name}: "
                 f"{length} {period_unit(habit, length)}"
             )
 
@@ -277,9 +276,10 @@ def run_cli(
             output_fn("No habits with missed eligible periods.")
             return
 
+        numbers = habit_numbers()
         for summary in results:
             output_fn(
-                f"[{summary.habit.habit_id}] {summary.habit.name}"
+                f"[Habit {numbers[summary.habit.habit_id]}] {summary.habit.name}"
                 f" ({summary.habit.periodicity})"
                 f" | {summary.completion_rate:.1f}%"
                 f" | Missed: {summary.missed_periods}"

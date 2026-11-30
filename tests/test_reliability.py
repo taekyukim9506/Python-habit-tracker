@@ -42,7 +42,7 @@ class TestReliability(unittest.TestCase):
     def test_oversized_habit_id_returns_to_menu(self) -> None:
         """An integer beyond SQLite's range must not crash the menu."""
         output = self.session("8", str(MAX_SQLITE_ID + 1), "0")
-        self.assertIn("exceeds the supported database range", output)
+        self.assertIn("was not found", output)
         self.assertIn("Goodbye", output)
         self.assertEqual(len(self.repository.list_habits()), 1)
 
